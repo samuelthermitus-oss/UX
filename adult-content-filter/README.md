@@ -1,20 +1,22 @@
-# Adult Content Filter for macOS
+# Safe Browsing for macOS
 
 A small tool to block adult websites on your Mac. You can switch it on and off.
 
-## Easiest: menu bar switch (recommended)
+## Easiest: Safe Browsing menu bar app (recommended)
 
 Paste this once in Terminal:
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/samuelthermitus-oss/UX/claude/gracious-cray-03274q/adult-content-filter/make-app.sh)"
 ```
-A sign appears at the top-right of your screen, e.g. **🟢 Adult  🔴 Ads** (🟢 = on, 🔴 = off).
-Click it to turn each filter on or off. It starts automatically when your Mac starts.
+A shield icon appears in the menu bar (top-right): filled shield with check = all on,
+half-filled = one on, crossed-out = all off. Click it and choose:
 
-- **Adult filter**: blocks adult websites (filtered DNS + blocklist + SafeSearch).
-- **Ad filter**: blocks ~80,000 ad, pop-up, redirect and malware domains, and turns on
-  browsers' pop-up and abusive-ad protection. If a site you need breaks, add its domain to
-  `/Library/Application Support/AdultFilter/ad-allowlist.txt` and turn the Ad filter off and on.
+- **Safe Mode** (✓ = on): blocks adult websites, forces SafeSearch.
+- **Ad Shield** (✓ = on): blocks ~80,000 ad, pop-up, redirect and malware domains.
+  If a site you need breaks, add its domain to
+  `/Library/Application Support/AdultFilter/ad-allowlist.txt` and switch Ad Shield off and on.
+
+The app starts automatically when your Mac starts.
 
 ## Manual install (Terminal)
 

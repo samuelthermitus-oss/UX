@@ -1,12 +1,14 @@
 #!/bin/bash
 #
-# make-app.sh - builds "Adult Filter.app": a menu bar ON/OFF sign and switch.
+# make-app.sh - builds "Safe Browsing.app", a menu bar switch for:
+#   • Safe Mode  - blocks adult websites (adultfilter.sh)
+#   • Ad Shield  - blocks ads, pop-ups and redirects (adfilter.sh)
 # Run once:  bash make-app.sh
 # The app goes in /Applications, starts at login, and lives in the menu bar.
 
 set -e
 
-APP_NAME="Adult Filter"
+APP_NAME="Safe Browsing"
 APP="/Applications/$APP_NAME.app"
 RAW="https://raw.githubusercontent.com/samuelthermitus-oss/UX/claude/gracious-cray-03274q/adult-content-filter"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo /nonexistent)"
@@ -14,11 +16,12 @@ SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo /n
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# Get the latest filter scripts (download; fall back to a local copy if offline).
-for f in adultfilter.sh adfilter.sh; do
+# Get the latest files (download; fall back to a local copy if offline).
+for f in adultfilter.sh adfilter.sh icon.png; do
     if ! curl -fsSL "$RAW/$f" -o "$tmp/$f"; then
         if [ -f "$SRC_DIR/$f" ]; then cp "$SRC_DIR/$f" "$tmp/"
-        else cp "$HOME/Documents/adult-content-filter/$f" "$tmp/"; fi
+        elif [ -f "$HOME/Documents/adult-content-filter/$f" ]; then cp "$HOME/Documents/adult-content-filter/$f" "$tmp/"
+        fi
     fi
 done
 
@@ -29,10 +32,8 @@ use framework "AppKit"
 use scripting additions
 
 property statusItem : missing value
-property adultLine : missing value
-property adultToggle : missing value
-property adsLine : missing value
-property adsToggle : missing value
+property safeItem : missing value
+property adsItem : missing value
 
 on run
 	my performSelectorOnMainThread:"buildMenu:" withObject:(missing value) waitUntilDone:true
@@ -50,19 +51,17 @@ end makeItem
 
 on buildMenu:sender
 	set statusItem to current application's NSStatusBar's systemStatusBar()'s statusItemWithLength:-1.0
-	set theMenu to current application's NSMenu's alloc()'s initWithTitle:"Filters"
+	set theMenu to current application's NSMenu's alloc()'s initWithTitle:"Safe Browsing"
 	theMenu's setAutoenablesItems:false
-	set adultLine to my makeItem("", missing value)
-	set adultToggle to my makeItem("", "toggleAdult:")
-	set adsLine to my makeItem("", missing value)
-	set adsToggle to my makeItem("", "toggleAds:")
-	theMenu's addItem:adultLine
-	theMenu's addItem:adultToggle
+	set safeItem to my makeItem("Safe Mode", "toggleSafe:")
+	set adsItem to my makeItem("Ad Shield", "toggleAds:")
+	theMenu's addItem:safeItem
+	theMenu's addItem:(my makeItem("Blocks adult websites · SafeSearch on", missing value))
 	theMenu's addItem:(current application's NSMenuItem's separatorItem())
-	theMenu's addItem:adsLine
-	theMenu's addItem:adsToggle
+	theMenu's addItem:adsItem
+	theMenu's addItem:(my makeItem("Blocks ads, pop-ups & redirects", missing value))
 	theMenu's addItem:(current application's NSMenuItem's separatorItem())
-	theMenu's addItem:(my makeItem("Hide this sign (filters keep their state)", "quitApp:"))
+	theMenu's addItem:(my makeItem("Hide icon", "quitApp:"))
 	statusItem's setMenu:theMenu
 	my refreshStatus()
 end buildMenu:
@@ -71,29 +70,42 @@ on isOn(marker)
 	return ((do shell script "grep -q '" & marker & "' /etc/hosts && echo yes || echo no") is "yes")
 end isOn
 
-on dot(flag)
-	if flag then return (character id 128994)
-	return (character id 128308)
-end dot
+on setIcon(symbolName, fallbackText, tip)
+	set btn to statusItem's button()
+	set img to missing value
+	try
+		set img to current application's NSImage's imageWithSystemSymbolName:symbolName accessibilityDescription:tip
+	end try
+	if img is missing value then
+		btn's setTitle:fallbackText
+	else
+		img's setTemplate:true
+		btn's setImage:img
+		btn's setTitle:""
+	end if
+	btn's setToolTip:tip
+end setIcon
 
 on refreshStatus()
 	if statusItem is missing value then return
 	set a to my isOn("ADULT-FILTER BEGIN")
 	set b to my isOn("AD-FILTER BEGIN")
-	(statusItem's button())'s setTitle:((my dot(a)) & " Adult  " & (my dot(b)) & " Ads")
 	if a then
-		adultLine's setTitle:((my dot(a)) & " Adult filter is ON - adult sites blocked")
-		adultToggle's setTitle:"Turn Adult Filter OFF"
+		safeItem's setState:1
 	else
-		adultLine's setTitle:((my dot(a)) & " Adult filter is OFF")
-		adultToggle's setTitle:"Turn Adult Filter ON"
+		safeItem's setState:0
 	end if
 	if b then
-		adsLine's setTitle:((my dot(b)) & " Ad filter is ON - ads & redirects blocked")
-		adsToggle's setTitle:"Turn Ad Filter OFF"
+		adsItem's setState:1
 	else
-		adsLine's setTitle:((my dot(b)) & " Ad filter is OFF")
-		adsToggle's setTitle:"Turn Ad Filter ON"
+		adsItem's setState:0
+	end if
+	if a and b then
+		my setIcon("checkmark.shield.fill", "Safe: ON", "Safe Browsing - Safe Mode and Ad Shield are on")
+	else if a or b then
+		my setIcon("shield.lefthalf.filled", "Safe: 1/2", "Safe Browsing - one protection is on")
+	else
+		my setIcon("shield.slash", "Safe: OFF", "Safe Browsing - all protections are off")
 	end if
 end refreshStatus
 
@@ -105,22 +117,22 @@ on runFilter(scriptName, marker, label)
 		set act to "on"
 	end if
 	try
-		do shell script p & " " & act with prompt "Enter your password to turn the " & label & " " & act & "." with administrator privileges
+		do shell script p & " " & act with prompt "Safe Browsing wants to turn " & label & " " & act & "." with administrator privileges
 	on error errMsg number errNum
 		if errNum is not -128 then
 			activate
-			display dialog "Something went wrong:" & return & errMsg buttons {"OK"} default button "OK" with title "Filters" with icon stop
+			display dialog "Something went wrong:" & return & errMsg buttons {"OK"} default button "OK" with title "Safe Browsing" with icon stop
 		end if
 	end try
 	my refreshStatus()
 end runFilter
 
-on toggleAdult:sender
-	my runFilter("adultfilter.sh", "ADULT-FILTER BEGIN", "Adult Filter")
-end toggleAdult:
+on toggleSafe:sender
+	my runFilter("adultfilter.sh", "ADULT-FILTER BEGIN", "Safe Mode")
+end toggleSafe:
 
 on toggleAds:sender
-	my runFilter("adfilter.sh", "AD-FILTER BEGIN", "Ad Filter")
+	my runFilter("adfilter.sh", "AD-FILTER BEGIN", "Ad Shield")
 end toggleAds:
 
 on quitApp:sender
@@ -134,17 +146,18 @@ end idle
 
 on quit
 	set statusItem to missing value
-	set adultLine to missing value
-	set adultToggle to missing value
-	set adsLine to missing value
-	set adsToggle to missing value
+	set safeItem to missing value
+	set adsItem to missing value
 	continue quit
 end quit
 EOF
 
-# Quit a running copy before rebuilding.
+# Remove the previous version ("Adult Filter") if present.
 osascript -e 'quit app "Adult Filter"' >/dev/null 2>&1 || true
+osascript -e "quit app \"$APP_NAME\"" >/dev/null 2>&1 || true
 sleep 1
+osascript -e 'tell application "System Events" to if exists login item "Adult Filter" then delete login item "Adult Filter"' >/dev/null 2>&1 || true
+rm -rf "/Applications/Adult Filter.app" "$HOME/Applications/Adult Filter.app" 2>/dev/null || true
 
 # Build the app (fall back to ~/Applications if /Applications isn't writable).
 if ! { rm -rf "$APP" && osacompile -s -o "$APP" "$tmp/app.applescript"; } 2>/dev/null; then
@@ -157,22 +170,38 @@ fi
 cp "$tmp/adultfilter.sh" "$tmp/adfilter.sh" "$APP/Contents/Resources/"
 chmod 755 "$APP/Contents/Resources/adultfilter.sh" "$APP/Contents/Resources/adfilter.sh"
 
-# Use the macOS padlock icon.
-LOCK_ICON="/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/LockedIcon.icns"
-[ -f "$LOCK_ICON" ] && cp "$LOCK_ICON" "$APP/Contents/Resources/applet.icns"
+# App icon: build an .icns from icon.png with macOS's own sips + iconutil.
+if [ -f "$tmp/icon.png" ]; then
+    iconset="$tmp/AppIcon.iconset"
+    mkdir -p "$iconset"
+    for s in 16 32 128 256 512; do
+        sips -z $s $s "$tmp/icon.png" --out "$iconset/icon_${s}x${s}.png" >/dev/null 2>&1 || true
+        d=$((s * 2))
+        sips -z $d $d "$tmp/icon.png" --out "$iconset/icon_${s}x${s}@2x.png" >/dev/null 2>&1 || true
+    done
+    if iconutil -c icns "$iconset" -o "$APP/Contents/Resources/applet.icns" 2>/dev/null; then
+        # Newer macOS applets also carry an asset-catalog icon that would win; remove it.
+        rm -f "$APP/Contents/Resources/Assets.car"
+        defaults delete "$APP/Contents/Info" CFBundleIconName >/dev/null 2>&1 || true
+        defaults write "$APP/Contents/Info" CFBundleIconFile -string applet
+    fi
+fi
 
-# Menu-bar-only app (no Dock icon while running).
+# Menu-bar-only app (no Dock icon while running), nicer name in dialogs.
 defaults write "$APP/Contents/Info" LSUIElement -bool true
+defaults write "$APP/Contents/Info" CFBundleName -string "$APP_NAME"
+defaults write "$APP/Contents/Info" CFBundleIdentifier -string "local.safebrowsing.app"
 plutil -convert xml1 "$APP/Contents/Info.plist" 2>/dev/null || true
 
-# Re-sign locally after adding files, so macOS doesn't call the app "damaged".
+# Re-sign locally after changes, so macOS doesn't call the app "damaged".
 codesign --force --deep -s - "$APP" >/dev/null 2>&1 || true
 touch "$APP"
 
-# If the filter is already on, re-apply it with the new version.
-if grep -q 'ADULT-FILTER BEGIN' /etc/hosts 2>/dev/null; then
-    echo "The filter is ON - applying the new version (enter your Mac password):"
-    sudo "$APP/Contents/Resources/adultfilter.sh" update || true
+# If filters are already on, re-apply them with the new version.
+if grep -q 'ADULT-FILTER BEGIN' /etc/hosts 2>/dev/null || grep -q 'AD-FILTER BEGIN' /etc/hosts 2>/dev/null; then
+    echo "Applying the new version to your active protections (enter your Mac password):"
+    grep -q 'ADULT-FILTER BEGIN' /etc/hosts && sudo "$APP/Contents/Resources/adultfilter.sh" update || true
+    grep -q 'AD-FILTER BEGIN' /etc/hosts && sudo "$APP/Contents/Resources/adfilter.sh" update || true
 fi
 
 # Start automatically at login, and start it now.
@@ -180,6 +209,5 @@ osascript -e "tell application \"System Events\" to if not (exists login item \"
 open "$APP"
 
 echo ""
-echo "✔ Done! Look at the top-right of your screen (menu bar):  🟢 Adult  🔴 Ads"
-echo "    🟢 = filter ON,  🔴 = filter OFF"
-echo "  Click it to turn each filter on or off."
+echo "✔ Done! Safe Browsing is in your menu bar (shield icon, top-right of the screen)."
+echo "  Click it and choose Safe Mode or Ad Shield to switch each one on or off (✓ = on)."

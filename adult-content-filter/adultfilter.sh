@@ -188,7 +188,7 @@ remove_browser_policies() {
 cmd_on() {
     need_root on
     mkdir -p "$STATE_DIR"
-    echo "Activating adult content filter..."
+    echo "Turning on Safe Mode..."
 
     [ -f "$HOSTS_BACKUP" ] || cp "$HOSTS_FILE" "$HOSTS_BACKUP"
     [ -f "$EXTRA_LIST" ] || printf '# Extra domains to block, one per line\n' > "$EXTRA_LIST"
@@ -215,13 +215,13 @@ cmd_on() {
     apply_hosts_block
     apply_browser_policies
     flush_dns
-    green "✔ Adult content filter is ON."
+    green "✔ Safe Mode is ON."
     echo "  Quit and reopen your browsers (Cmd+Q) so they pick up the filter."
 }
 
 cmd_off() {
     need_root off
-    echo "Deactivating adult content filter..."
+    echo "Turning off Safe Mode..."
 
     if [ -f "$DNS_BACKUP" ]; then
         while IFS='|' read -r svc servers; do
@@ -242,7 +242,7 @@ cmd_off() {
     info "Hosts blocklist removed"
     remove_browser_policies
     flush_dns
-    green "✔ Adult content filter is OFF."
+    green "✔ Safe Mode is OFF."
 }
 
 cmd_update() {
@@ -260,11 +260,11 @@ cmd_update() {
 
 cmd_status() {
     if is_on; then
-        green "Adult content filter: ON"
+        green "Safe Mode: ON"
         count="$(awk -v b="$BEGIN_MARK" -v e="$END_MARK" '$0==b{f=1;next} $0==e{f=0} f' "$HOSTS_FILE" | wc -l | tr -d ' ')"
         info "Blocked domains in hosts file: $count"
     else
-        red "Adult content filter: OFF"
+        red "Safe Mode: OFF"
     fi
     if command -v networksetup >/dev/null 2>&1; then
         network_services | while IFS= read -r svc; do
@@ -279,7 +279,7 @@ case "${1:-}" in
     update)             cmd_update ;;
     status)             cmd_status ;;
     *)
-        echo "Adult content filter for macOS"
+        echo "Safe Mode (Safe Browsing) for macOS"
         echo "Usage: sudo $0 {on|off|update|status}"
         exit 1
         ;;

@@ -160,28 +160,28 @@ cmd_on() {
     mkdir -p "$STATE_DIR"
     [ -f "$ALLOW_LIST" ] || printf '# Domains to ALLOW even though the ad filter blocks them, one per line\n' > "$ALLOW_LIST"
     [ -f "$EXTRA_LIST" ] || printf '# Extra ad/redirect domains to block, one per line\n' > "$EXTRA_LIST"
-    echo "Activating ad & redirect filter..."
+    echo "Turning on Ad Shield..."
     apply_hosts_block
     apply_browser_policies
     flush_dns
-    green "✔ Ad & redirect filter is ON."
+    green "✔ Ad Shield is ON."
     echo "  Quit and reopen your browsers (Cmd+Q) so they pick up the filter."
 }
 
 cmd_off() {
     need_root off
-    echo "Deactivating ad & redirect filter..."
+    echo "Turning off Ad Shield..."
     strip_hosts_block
     info "Ad/redirect blocklist removed"
     remove_browser_policies
     flush_dns
-    green "✔ Ad & redirect filter is OFF."
+    green "✔ Ad Shield is OFF."
 }
 
 cmd_update() {
     need_root update
     if ! is_on; then
-        red "The ad filter is not active. Run: sudo $0 on"
+        red "Ad Shield is not active. Run: sudo $0 on"
         exit 1
     fi
     apply_hosts_block
@@ -192,11 +192,11 @@ cmd_update() {
 
 cmd_status() {
     if is_on; then
-        green "Ad & redirect filter: ON"
+        green "Ad Shield: ON"
         count="$(awk -v b="$BEGIN_MARK" -v e="$END_MARK" '$0==b{f=1;next} $0==e{f=0} f' "$HOSTS_FILE" | wc -l | tr -d ' ')"
         info "Blocked ad/redirect domains: $count"
     else
-        red "Ad & redirect filter: OFF"
+        red "Ad Shield: OFF"
     fi
 }
 
