@@ -30,7 +30,7 @@ CHROMIUM_IDS="com.google.Chrome com.microsoft.Edge com.brave.Browser com.vivaldi
 
 # Browser ad-blocker auto-installed by policy (free, open source, by Raymond Hill).
 UBOL_CHROME="ddkjiahejlhfcafbddmgiahcphecmpfh;https://clients2.google.com/service/update2/crx"
-UBO_FIREFOX='<dict><key>uBlock0@raymondhill.net</key><dict><key>installation_mode</key><string>force_installed</string><key>install_url</key><string>https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi</string></dict></dict>'
+UBO_FIREFOX='{"uBlock0@raymondhill.net":{"installation_mode":"force_installed","install_url":"https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"}}'
 
 BEGIN_MARK="# >>> AD-FILTER BEGIN (managed by adfilter.sh - do not edit) >>>"
 END_MARK="# <<< AD-FILTER END <<<"
@@ -123,6 +123,36 @@ apply_hosts_block() {
     rm -f "$list" "$allow"
 }
 
+# Firefox policies via distribution/policies.json (Mozilla's documented method).
+# Usage: ff_policy set <PolicyName> '<json>'   |   ff_policy del <PolicyName>
+ff_policy() {
+    local app dir f js
+    # Make sure the (unreliable) macOS-preferences policy source is not used instead.
+    defaults delete /Library/Preferences/org.mozilla.firefox EnterprisePoliciesEnabled 2>/dev/null
+    for app in /Applications/Firefox*.app; do
+        [ -d "$app" ] || continue
+        dir="$app/Contents/Resources/distribution"
+        f="$dir/policies.json"
+        mkdir -p "$dir"
+        js="$(mktemp)"
+        cat > "$js" <<'JS'
+function run(argv) {
+    ObjC.import('Foundation');
+    var f = argv[0], op = argv[1], key = argv[2], val = argv[3];
+    var data = {};
+    var txt = ObjC.unwrap($.NSString.stringWithContentsOfFileEncodingError(f, $.NSUTF8StringEncoding, null));
+    if (txt) { try { data = JSON.parse(txt); } catch (e) { data = {}; } }
+    if (!data.policies) { data.policies = {}; }
+    if (op === 'set') { data.policies[key] = JSON.parse(val); } else { delete data.policies[key]; }
+    $(JSON.stringify(data, null, 2)).writeToFileAtomicallyEncodingError(f, true, $.NSUTF8StringEncoding, null);
+}
+JS
+        osascript -l JavaScript "$js" "$f" "$1" "$2" "${3:-}" >/dev/null 2>&1
+        rm -f "$js"
+        [ -f "$f" ] && chmod 644 "$f"
+    done
+}
+
 apply_browser_policies() {
     mkdir -p "$MANAGED_DIR"
     for id in $CHROMIUM_IDS; do
@@ -133,11 +163,13 @@ apply_browser_policies() {
         defaults write "$MANAGED_DIR/$id" ExtensionInstallForcelist -array "$UBOL_CHROME" 2>/dev/null
         chmod 644 "$MANAGED_DIR/$id.plist" 2>/dev/null
     done
-    defaults write /Library/Preferences/org.mozilla.firefox EnterprisePoliciesEnabled -bool true 2>/dev/null
+    for k in ExtensionSettings PopupBlocking EnableTrackingProtection; do
+        defaults delete /Library/Preferences/org.mozilla.firefox "$k" 2>/dev/null
+    done
     # Auto-install the full uBlock Origin in Firefox.
-    defaults write /Library/Preferences/org.mozilla.firefox ExtensionSettings "$UBO_FIREFOX" 2>/dev/null
-    defaults write /Library/Preferences/org.mozilla.firefox PopupBlocking -dict Default -bool true Locked -bool true 2>/dev/null
-    defaults write /Library/Preferences/org.mozilla.firefox EnableTrackingProtection -dict Value -bool true Cryptomining -bool true Fingerprinting -bool true Locked -bool true 2>/dev/null
+    ff_policy set ExtensionSettings "$UBO_FIREFOX"
+    ff_policy set PopupBlocking '{"Default":true,"Locked":true}'
+    ff_policy set EnableTrackingProtection '{"Value":true,"Cryptomining":true,"Fingerprinting":true,"Locked":true}'
     info "Browser pop-up & abusive-ad protection enabled"
     info "uBlock Origin installed in Firefox, uBlock Origin Lite in Chrome/Edge/Brave"
 }
@@ -149,9 +181,10 @@ remove_browser_policies() {
         defaults delete "$MANAGED_DIR/$id" AdsSettingForIntrusiveAdsSites 2>/dev/null
         defaults delete "$MANAGED_DIR/$id" ExtensionInstallForcelist 2>/dev/null
     done
-    defaults delete /Library/Preferences/org.mozilla.firefox ExtensionSettings 2>/dev/null
-    defaults delete /Library/Preferences/org.mozilla.firefox PopupBlocking 2>/dev/null
-    defaults delete /Library/Preferences/org.mozilla.firefox EnableTrackingProtection 2>/dev/null
+    for k in ExtensionSettings PopupBlocking EnableTrackingProtection; do
+        defaults delete /Library/Preferences/org.mozilla.firefox "$k" 2>/dev/null
+        ff_policy del "$k"
+    done
     info "Browser ad policies removed"
 }
 
