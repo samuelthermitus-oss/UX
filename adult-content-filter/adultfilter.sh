@@ -162,36 +162,6 @@ apply_hosts_block() {
 CHROMIUM_IDS="com.google.Chrome com.microsoft.Edge com.brave.Browser com.vivaldi.Vivaldi com.operasoftware.Opera org.chromium.Chromium"
 MANAGED_DIR="/Library/Managed Preferences"
 
-# Firefox policies via distribution/policies.json (Mozilla's documented method).
-# Usage: ff_policy set <PolicyName> '<json>'   |   ff_policy del <PolicyName>
-ff_policy() {
-    local app dir f js
-    # Make sure the (unreliable) macOS-preferences policy source is not used instead.
-    defaults delete /Library/Preferences/org.mozilla.firefox EnterprisePoliciesEnabled 2>/dev/null
-    for app in /Applications/Firefox*.app; do
-        [ -d "$app" ] || continue
-        dir="$app/Contents/Resources/distribution"
-        f="$dir/policies.json"
-        mkdir -p "$dir"
-        js="$(mktemp)"
-        cat > "$js" <<'JS'
-function run(argv) {
-    ObjC.import('Foundation');
-    var f = argv[0], op = argv[1], key = argv[2], val = argv[3];
-    var data = {};
-    var txt = ObjC.unwrap($.NSString.stringWithContentsOfFileEncodingError(f, $.NSUTF8StringEncoding, null));
-    if (txt) { try { data = JSON.parse(txt); } catch (e) { data = {}; } }
-    if (!data.policies) { data.policies = {}; }
-    if (op === 'set') { data.policies[key] = JSON.parse(val); } else { delete data.policies[key]; }
-    $(JSON.stringify(data, null, 2)).writeToFileAtomicallyEncodingError(f, true, $.NSUTF8StringEncoding, null);
-}
-JS
-        osascript -l JavaScript "$js" "$f" "$1" "$2" "${3:-}" >/dev/null 2>&1
-        rm -f "$js"
-        [ -f "$f" ] && chmod 644 "$f"
-    done
-}
-
 apply_browser_policies() {
     mkdir -p "$MANAGED_DIR"
     for id in $CHROMIUM_IDS; do
@@ -200,8 +170,8 @@ apply_browser_policies() {
         chmod 644 "$MANAGED_DIR/$id.plist" 2>/dev/null
     done
     # Firefox enterprise policy: DNS over HTTPS off and locked.
-    defaults delete /Library/Preferences/org.mozilla.firefox DNSOverHTTPS 2>/dev/null
-    ff_policy set DNSOverHTTPS '{"Enabled":false,"Locked":true}'
+    defaults write /Library/Preferences/org.mozilla.firefox EnterprisePoliciesEnabled -bool true 2>/dev/null
+    defaults write /Library/Preferences/org.mozilla.firefox DNSOverHTTPS -dict Enabled -bool false Locked -bool true 2>/dev/null
     info "Browser 'secure DNS' disabled (Chrome, Edge, Brave, Opera, Vivaldi, Firefox)"
 }
 
@@ -211,7 +181,6 @@ remove_browser_policies() {
         defaults delete "$MANAGED_DIR/$id" BuiltInDnsClientEnabled 2>/dev/null
     done
     defaults delete /Library/Preferences/org.mozilla.firefox DNSOverHTTPS 2>/dev/null
-    ff_policy del DNSOverHTTPS
     info "Browser policies removed"
 }
 
