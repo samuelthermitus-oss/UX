@@ -28,6 +28,10 @@ EXTRA_LIST="$STATE_DIR/ad-custom-blocklist.txt"
 MANAGED_DIR="${MANAGED_DIR:-/Library/Managed Preferences}"
 CHROMIUM_IDS="com.google.Chrome com.microsoft.Edge com.brave.Browser com.vivaldi.Vivaldi com.operasoftware.Opera org.chromium.Chromium"
 
+# Browser ad-blocker auto-installed by policy (free, open source, by Raymond Hill).
+UBOL_CHROME="ddkjiahejlhfcafbddmgiahcphecmpfh;https://clients2.google.com/service/update2/crx"
+UBO_FIREFOX='<dict><key>uBlock0@raymondhill.net</key><dict><key>installation_mode</key><string>force_installed</string><key>install_url</key><string>https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi</string></dict></dict>'
+
 BEGIN_MARK="# >>> AD-FILTER BEGIN (managed by adfilter.sh - do not edit) >>>"
 END_MARK="# <<< AD-FILTER END <<<"
 
@@ -125,12 +129,17 @@ apply_browser_policies() {
         defaults write "$MANAGED_DIR/$id" DefaultPopupsSetting -int 2 2>/dev/null
         defaults write "$MANAGED_DIR/$id" AbusiveExperienceInterventionEnforce -bool true 2>/dev/null
         defaults write "$MANAGED_DIR/$id" AdsSettingForIntrusiveAdsSites -int 2 2>/dev/null
+        # Auto-install uBlock Origin Lite (blocks in-page ads and click-hijack redirects).
+        defaults write "$MANAGED_DIR/$id" ExtensionInstallForcelist -array "$UBOL_CHROME" 2>/dev/null
         chmod 644 "$MANAGED_DIR/$id.plist" 2>/dev/null
     done
     defaults write /Library/Preferences/org.mozilla.firefox EnterprisePoliciesEnabled -bool true 2>/dev/null
+    # Auto-install the full uBlock Origin in Firefox.
+    defaults write /Library/Preferences/org.mozilla.firefox ExtensionSettings "$UBO_FIREFOX" 2>/dev/null
     defaults write /Library/Preferences/org.mozilla.firefox PopupBlocking -dict Default -bool true Locked -bool true 2>/dev/null
     defaults write /Library/Preferences/org.mozilla.firefox EnableTrackingProtection -dict Value -bool true Cryptomining -bool true Fingerprinting -bool true Locked -bool true 2>/dev/null
     info "Browser pop-up & abusive-ad protection enabled"
+    info "uBlock Origin installed in Firefox, uBlock Origin Lite in Chrome/Edge/Brave"
 }
 
 remove_browser_policies() {
@@ -138,7 +147,9 @@ remove_browser_policies() {
         defaults delete "$MANAGED_DIR/$id" DefaultPopupsSetting 2>/dev/null
         defaults delete "$MANAGED_DIR/$id" AbusiveExperienceInterventionEnforce 2>/dev/null
         defaults delete "$MANAGED_DIR/$id" AdsSettingForIntrusiveAdsSites 2>/dev/null
+        defaults delete "$MANAGED_DIR/$id" ExtensionInstallForcelist 2>/dev/null
     done
+    defaults delete /Library/Preferences/org.mozilla.firefox ExtensionSettings 2>/dev/null
     defaults delete /Library/Preferences/org.mozilla.firefox PopupBlocking 2>/dev/null
     defaults delete /Library/Preferences/org.mozilla.firefox EnableTrackingProtection 2>/dev/null
     info "Browser ad policies removed"
