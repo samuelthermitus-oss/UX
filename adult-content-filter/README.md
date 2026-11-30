@@ -2,7 +2,16 @@
 
 A small tool to block adult websites on your Mac. You can switch it on and off.
 
-## Install
+## Easiest: menu bar switch (recommended)
+
+Paste this once in Terminal:
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/samuelthermitus-oss/UX/claude/gracious-cray-03274q/adult-content-filter/make-app.sh)"
+```
+A sign appears at the top-right of your screen: **🟢 Filter ON** or **🔴 Filter OFF**.
+Click it and choose **Turn Filter ON / OFF**. It starts automatically when your Mac starts.
+
+## Manual install (Terminal)
 
 1. Copy this `adult-content-filter` folder to your Mac (e.g. into `Documents`).
 2. Open **Terminal** once and allow the files to run:

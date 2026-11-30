@@ -1,8 +1,8 @@
 #!/bin/bash
 #
-# make-app.sh - builds "Adult Filter.app": a one-click ON/OFF toggle.
+# make-app.sh - builds "Adult Filter.app": a menu bar ON/OFF sign and switch.
 # Run once:  bash make-app.sh
-# The app is placed in /Applications and added to your Dock.
+# The app goes in /Applications, starts at login, and lives in the menu bar.
 
 set -e
 
@@ -24,31 +24,99 @@ else
 fi
 
 cat > "$tmp/app.applescript" <<'EOF'
+use AppleScript version "2.4"
+use framework "Foundation"
+use framework "AppKit"
+use scripting additions
+
+property statusItem : missing value
+property statusLine : missing value
+property toggleItem : missing value
+
 on run
+	my performSelectorOnMainThread:"buildMenu:" withObject:(missing value) waitUntilDone:true
+end run
+
+on buildMenu:sender
+	set statusItem to current application's NSStatusBar's systemStatusBar()'s statusItemWithLength:-1.0
+	set theMenu to current application's NSMenu's alloc()'s initWithTitle:"Adult Filter"
+	theMenu's setAutoenablesItems:false
+	set statusLine to current application's NSMenuItem's alloc()'s initWithTitle:"" action:(missing value) keyEquivalent:""
+	statusLine's setEnabled:false
+	theMenu's addItem:statusLine
+	theMenu's addItem:(current application's NSMenuItem's separatorItem())
+	set toggleItem to current application's NSMenuItem's alloc()'s initWithTitle:"" action:"toggleFilter:" keyEquivalent:""
+	toggleItem's setTarget:me
+	theMenu's addItem:toggleItem
+	theMenu's addItem:(current application's NSMenuItem's separatorItem())
+	set quitItem to current application's NSMenuItem's alloc()'s initWithTitle:"Hide this sign (filter keeps its state)" action:"quitApp:" keyEquivalent:""
+	quitItem's setTarget:me
+	theMenu's addItem:quitItem
+	statusItem's setMenu:theMenu
+	my refreshStatus()
+end buildMenu:
+
+on filterIsOn()
+	return ((do shell script "grep -q 'ADULT-FILTER BEGIN' /etc/hosts && echo yes || echo no") is "yes")
+end filterIsOn
+
+on refreshStatus()
+	if statusItem is missing value then return
+	if my filterIsOn() then
+		(statusItem's button())'s setTitle:((character id 128994) & " Filter ON")
+		statusLine's setTitle:"Adult websites are BLOCKED"
+		toggleItem's setTitle:"Turn Filter OFF"
+	else
+		(statusItem's button())'s setTitle:((character id 128308) & " Filter OFF")
+		statusLine's setTitle:"Adult websites are NOT blocked"
+		toggleItem's setTitle:"Turn Filter ON"
+	end if
+end refreshStatus
+
+on toggleFilter:sender
 	set p to quoted form of (POSIX path of (path to resource "adultfilter.sh"))
-	set isOn to ((do shell script "grep -q 'ADULT-FILTER BEGIN' /etc/hosts && echo yes || echo no") is "yes")
 	try
-		if isOn then
+		if my filterIsOn() then
 			do shell script p & " off" with prompt "Enter your password to turn the Adult Filter OFF." with administrator privileges
-			display dialog "Adult Filter is OFF." & return & return & "Click the app again to turn it back on." buttons {"OK"} default button "OK" with title "Adult Filter" with icon caution giving up after 6
 		else
 			do shell script p & " on" with prompt "Enter your password to turn the Adult Filter ON." with administrator privileges
-			display dialog "Adult Filter is ON." & return & return & "Adult websites are now blocked in all browsers. Click the app again to turn it off." buttons {"OK"} default button "OK" with title "Adult Filter" with icon note giving up after 6
 		end if
 	on error errMsg number errNum
 		if errNum is not -128 then
+			activate
 			display dialog "Something went wrong:" & return & errMsg buttons {"OK"} default button "OK" with title "Adult Filter" with icon stop
 		end if
 	end try
-end run
+	my refreshStatus()
+end toggleFilter:
+
+on quitApp:sender
+	quit
+end quitApp:
+
+on idle
+	my refreshStatus()
+	return 5
+end idle
+
+on quit
+	set statusItem to missing value
+	set statusLine to missing value
+	set toggleItem to missing value
+	continue quit
+end quit
 EOF
 
+# Quit a running copy before rebuilding.
+osascript -e 'quit app "Adult Filter"' >/dev/null 2>&1 || true
+sleep 1
+
 # Build the app (fall back to ~/Applications if /Applications isn't writable).
-if ! { rm -rf "$APP" && osacompile -o "$APP" "$tmp/app.applescript"; } 2>/dev/null; then
+if ! { rm -rf "$APP" && osacompile -s -o "$APP" "$tmp/app.applescript"; } 2>/dev/null; then
     mkdir -p "$HOME/Applications"
     APP="$HOME/Applications/$APP_NAME.app"
     rm -rf "$APP"
-    osacompile -o "$APP" "$tmp/app.applescript"
+    osacompile -s -o "$APP" "$tmp/app.applescript"
 fi
 
 cp "$tmp/adultfilter.sh" "$APP/Contents/Resources/adultfilter.sh"
@@ -58,17 +126,20 @@ chmod 755 "$APP/Contents/Resources/adultfilter.sh"
 LOCK_ICON="/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/LockedIcon.icns"
 [ -f "$LOCK_ICON" ] && cp "$LOCK_ICON" "$APP/Contents/Resources/applet.icns"
 
+# Menu-bar-only app (no Dock icon while running).
+defaults write "$APP/Contents/Info" LSUIElement -bool true
+plutil -convert xml1 "$APP/Contents/Info.plist" 2>/dev/null || true
+
 # Re-sign locally after adding files, so macOS doesn't call the app "damaged".
 codesign --force --deep -s - "$APP" >/dev/null 2>&1 || true
 touch "$APP"
 
-# Add to the Dock (once).
-if ! defaults read com.apple.dock persistent-apps 2>/dev/null | grep -q "$APP_NAME.app"; then
-    defaults write com.apple.dock persistent-apps -array-add \
-        "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>$APP/</string><key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>"
-    killall Dock 2>/dev/null || true
-fi
+# Start automatically at login, and start it now.
+osascript -e "tell application \"System Events\" to if not (exists login item \"$APP_NAME\") then make login item at end with properties {path:\"$APP\", hidden:false}" >/dev/null 2>&1 || true
+open "$APP"
 
 echo ""
-echo "✔ Done! \"$APP_NAME\" is in your Dock and in $(dirname "$APP")."
-echo "  Click it once to turn the filter ON, click again to turn it OFF."
+echo "✔ Done! Look at the top-right of your screen (menu bar):"
+echo "    🟢 Filter ON   = adult websites blocked"
+echo "    🔴 Filter OFF  = not blocked"
+echo "  Click it to turn the filter on or off."
