@@ -14,13 +14,13 @@ SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo /n
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# Get the filter script (local copy if available, else download it).
-if [ -f "$SRC_DIR/adultfilter.sh" ]; then
-    cp "$SRC_DIR/adultfilter.sh" "$tmp/"
-elif [ -f "$HOME/Documents/adult-content-filter/adultfilter.sh" ]; then
-    cp "$HOME/Documents/adult-content-filter/adultfilter.sh" "$tmp/"
-else
-    curl -fsSL "$RAW/adultfilter.sh" -o "$tmp/adultfilter.sh"
+# Get the latest filter script (download; fall back to a local copy if offline).
+if ! curl -fsSL "$RAW/adultfilter.sh" -o "$tmp/adultfilter.sh"; then
+    if [ -f "$SRC_DIR/adultfilter.sh" ]; then
+        cp "$SRC_DIR/adultfilter.sh" "$tmp/"
+    else
+        cp "$HOME/Documents/adult-content-filter/adultfilter.sh" "$tmp/"
+    fi
 fi
 
 cat > "$tmp/app.applescript" <<'EOF'
@@ -133,6 +133,12 @@ plutil -convert xml1 "$APP/Contents/Info.plist" 2>/dev/null || true
 # Re-sign locally after adding files, so macOS doesn't call the app "damaged".
 codesign --force --deep -s - "$APP" >/dev/null 2>&1 || true
 touch "$APP"
+
+# If the filter is already on, re-apply it with the new version.
+if grep -q 'ADULT-FILTER BEGIN' /etc/hosts 2>/dev/null; then
+    echo "The filter is ON - applying the new version (enter your Mac password):"
+    sudo "$APP/Contents/Resources/adultfilter.sh" update || true
+fi
 
 # Start automatically at login, and start it now.
 osascript -e "tell application \"System Events\" to if not (exists login item \"$APP_NAME\") then make login item at end with properties {path:\"$APP\", hidden:false}" >/dev/null 2>&1 || true

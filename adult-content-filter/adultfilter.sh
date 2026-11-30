@@ -38,6 +38,21 @@ EXTRA_LIST="$STATE_DIR/custom-blocklist.txt"   # add your own domains here, one 
 BEGIN_MARK="# >>> ADULT-FILTER BEGIN (managed by adultfilter.sh - do not edit) >>>"
 END_MARK="# <<< ADULT-FILTER END <<<"
 
+# DNS-over-HTTPS endpoints used by browsers to bypass system DNS, plus
+# iCloud Private Relay hosts. Blocking these forces use of the filtered DNS.
+BYPASS_DOMAINS="
+mask.icloud.com mask-h2.icloud.com
+dns.google dns.google.com 8888.google dns64.dns.google
+cloudflare-dns.com mozilla.cloudflare-dns.com chrome.cloudflare-dns.com
+one.one.one.one 1dot1dot1dot1.cloudflare-dns.com security.cloudflare-dns.com
+doh.opendns.com dns.opendns.com doh.familyshield.opendns.com
+dns.quad9.net dns9.quad9.net dns10.quad9.net dns11.quad9.net
+dns.nextdns.io firefox.dns.nextdns.io chromium.dns.nextdns.io
+dns.adguard.com dns.adguard-dns.com unfiltered.adguard-dns.com
+doh.dns.sb dns.sb
+doh.xfinity.com doh.mullvad.net dns.mullvad.net dns.controld.com freedns.controld.com
+"
+
 # Fallback list used when the online blocklist can't be downloaded.
 BUILTIN_DOMAINS="
 pornhub.com xvideos.com xnxx.com xhamster.com redtube.com youporn.com tube8.com
@@ -120,6 +135,12 @@ build_blocklist() {
 
     # Tell Firefox not to use its own DNS-over-HTTPS (which would bypass the filter).
     echo "0.0.0.0 use-application-dns.net"
+
+    # Block browsers' built-in "secure DNS" servers so they fall back to the
+    # filtered system DNS, and disable iCloud Private Relay (Apple-documented).
+    for d in $BYPASS_DOMAINS; do
+        echo "0.0.0.0 $d"
+    done
 }
 
 apply_hosts_block() {
@@ -135,6 +156,32 @@ apply_hosts_block() {
     } >> "$HOSTS_FILE"
     info "Hosts blocklist installed ($(wc -l < "$list" | tr -d ' ') entries)"
     rm -f "$list"
+}
+
+# Turn off "secure DNS" in browsers via system policies (re-enabled on "off").
+CHROMIUM_IDS="com.google.Chrome com.microsoft.Edge com.brave.Browser com.vivaldi.Vivaldi com.operasoftware.Opera org.chromium.Chromium"
+MANAGED_DIR="/Library/Managed Preferences"
+
+apply_browser_policies() {
+    mkdir -p "$MANAGED_DIR"
+    for id in $CHROMIUM_IDS; do
+        defaults write "$MANAGED_DIR/$id" DnsOverHttpsMode -string off 2>/dev/null
+        defaults write "$MANAGED_DIR/$id" BuiltInDnsClientEnabled -bool false 2>/dev/null
+        chmod 644 "$MANAGED_DIR/$id.plist" 2>/dev/null
+    done
+    # Firefox enterprise policy: DNS over HTTPS off and locked.
+    defaults write /Library/Preferences/org.mozilla.firefox EnterprisePoliciesEnabled -bool true 2>/dev/null
+    defaults write /Library/Preferences/org.mozilla.firefox DNSOverHTTPS -dict Enabled -bool false Locked -bool true 2>/dev/null
+    info "Browser 'secure DNS' disabled (Chrome, Edge, Brave, Opera, Vivaldi, Firefox)"
+}
+
+remove_browser_policies() {
+    for id in $CHROMIUM_IDS; do
+        defaults delete "$MANAGED_DIR/$id" DnsOverHttpsMode 2>/dev/null
+        defaults delete "$MANAGED_DIR/$id" BuiltInDnsClientEnabled 2>/dev/null
+    done
+    defaults delete /Library/Preferences/org.mozilla.firefox DNSOverHTTPS 2>/dev/null
+    info "Browser policies removed"
 }
 
 # ----------------------------------------------------------------- commands ---
@@ -166,10 +213,10 @@ cmd_on() {
     done
 
     apply_hosts_block
+    apply_browser_policies
     flush_dns
     green "✔ Adult content filter is ON."
-    echo "  Tip: turn off 'Secure DNS' in Chrome/Edge/Brave and 'DNS over HTTPS' in Firefox"
-    echo "  so browsers can't bypass the filter, then restart your browser."
+    echo "  Quit and reopen your browsers (Cmd+Q) so they pick up the filter."
 }
 
 cmd_off() {
@@ -193,6 +240,7 @@ cmd_off() {
 
     strip_hosts_block
     info "Hosts blocklist removed"
+    remove_browser_policies
     flush_dns
     green "✔ Adult content filter is OFF."
 }
@@ -205,6 +253,7 @@ cmd_update() {
     fi
     echo "Updating blocklist..."
     apply_hosts_block
+    apply_browser_policies
     flush_dns
     green "✔ Blocklist updated."
 }
