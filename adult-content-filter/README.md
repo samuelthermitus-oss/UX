@@ -8,8 +8,13 @@ Paste this once in Terminal:
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/samuelthermitus-oss/UX/claude/gracious-cray-03274q/adult-content-filter/make-app.sh)"
 ```
-A sign appears at the top-right of your screen: **🟢 Filter ON** or **🔴 Filter OFF**.
-Click it and choose **Turn Filter ON / OFF**. It starts automatically when your Mac starts.
+A sign appears at the top-right of your screen, e.g. **🟢 Adult  🔴 Ads** (🟢 = on, 🔴 = off).
+Click it to turn each filter on or off. It starts automatically when your Mac starts.
+
+- **Adult filter**: blocks adult websites (filtered DNS + blocklist + SafeSearch).
+- **Ad filter**: blocks ~80,000 ad, pop-up, redirect and malware domains, and turns on
+  browsers' pop-up and abusive-ad protection. If a site you need breaks, add its domain to
+  `/Library/Application Support/AdultFilter/ad-allowlist.txt` and turn the Ad filter off and on.
 
 ## Manual install (Terminal)
 

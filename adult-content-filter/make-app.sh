@@ -14,14 +14,13 @@ SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo /n
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# Get the latest filter script (download; fall back to a local copy if offline).
-if ! curl -fsSL "$RAW/adultfilter.sh" -o "$tmp/adultfilter.sh"; then
-    if [ -f "$SRC_DIR/adultfilter.sh" ]; then
-        cp "$SRC_DIR/adultfilter.sh" "$tmp/"
-    else
-        cp "$HOME/Documents/adult-content-filter/adultfilter.sh" "$tmp/"
+# Get the latest filter scripts (download; fall back to a local copy if offline).
+for f in adultfilter.sh adfilter.sh; do
+    if ! curl -fsSL "$RAW/$f" -o "$tmp/$f"; then
+        if [ -f "$SRC_DIR/$f" ]; then cp "$SRC_DIR/$f" "$tmp/"
+        else cp "$HOME/Documents/adult-content-filter/$f" "$tmp/"; fi
     fi
-fi
+done
 
 cat > "$tmp/app.applescript" <<'EOF'
 use AppleScript version "2.4"
@@ -30,65 +29,99 @@ use framework "AppKit"
 use scripting additions
 
 property statusItem : missing value
-property statusLine : missing value
-property toggleItem : missing value
+property adultLine : missing value
+property adultToggle : missing value
+property adsLine : missing value
+property adsToggle : missing value
 
 on run
 	my performSelectorOnMainThread:"buildMenu:" withObject:(missing value) waitUntilDone:true
 end run
 
+on makeItem(theTitle, theAction)
+	set itm to current application's NSMenuItem's alloc()'s initWithTitle:theTitle action:theAction keyEquivalent:""
+	if theAction is missing value then
+		itm's setEnabled:false
+	else
+		itm's setTarget:me
+	end if
+	return itm
+end makeItem
+
 on buildMenu:sender
 	set statusItem to current application's NSStatusBar's systemStatusBar()'s statusItemWithLength:-1.0
-	set theMenu to current application's NSMenu's alloc()'s initWithTitle:"Adult Filter"
+	set theMenu to current application's NSMenu's alloc()'s initWithTitle:"Filters"
 	theMenu's setAutoenablesItems:false
-	set statusLine to current application's NSMenuItem's alloc()'s initWithTitle:"" action:(missing value) keyEquivalent:""
-	statusLine's setEnabled:false
-	theMenu's addItem:statusLine
+	set adultLine to my makeItem("", missing value)
+	set adultToggle to my makeItem("", "toggleAdult:")
+	set adsLine to my makeItem("", missing value)
+	set adsToggle to my makeItem("", "toggleAds:")
+	theMenu's addItem:adultLine
+	theMenu's addItem:adultToggle
 	theMenu's addItem:(current application's NSMenuItem's separatorItem())
-	set toggleItem to current application's NSMenuItem's alloc()'s initWithTitle:"" action:"toggleFilter:" keyEquivalent:""
-	toggleItem's setTarget:me
-	theMenu's addItem:toggleItem
+	theMenu's addItem:adsLine
+	theMenu's addItem:adsToggle
 	theMenu's addItem:(current application's NSMenuItem's separatorItem())
-	set quitItem to current application's NSMenuItem's alloc()'s initWithTitle:"Hide this sign (filter keeps its state)" action:"quitApp:" keyEquivalent:""
-	quitItem's setTarget:me
-	theMenu's addItem:quitItem
+	theMenu's addItem:(my makeItem("Hide this sign (filters keep their state)", "quitApp:"))
 	statusItem's setMenu:theMenu
 	my refreshStatus()
 end buildMenu:
 
-on filterIsOn()
-	return ((do shell script "grep -q 'ADULT-FILTER BEGIN' /etc/hosts && echo yes || echo no") is "yes")
-end filterIsOn
+on isOn(marker)
+	return ((do shell script "grep -q '" & marker & "' /etc/hosts && echo yes || echo no") is "yes")
+end isOn
+
+on dot(flag)
+	if flag then return (character id 128994)
+	return (character id 128308)
+end dot
 
 on refreshStatus()
 	if statusItem is missing value then return
-	if my filterIsOn() then
-		(statusItem's button())'s setTitle:((character id 128994) & " Filter ON")
-		statusLine's setTitle:"Adult websites are BLOCKED"
-		toggleItem's setTitle:"Turn Filter OFF"
+	set a to my isOn("ADULT-FILTER BEGIN")
+	set b to my isOn("AD-FILTER BEGIN")
+	(statusItem's button())'s setTitle:((my dot(a)) & " Adult  " & (my dot(b)) & " Ads")
+	if a then
+		adultLine's setTitle:((my dot(a)) & " Adult filter is ON - adult sites blocked")
+		adultToggle's setTitle:"Turn Adult Filter OFF"
 	else
-		(statusItem's button())'s setTitle:((character id 128308) & " Filter OFF")
-		statusLine's setTitle:"Adult websites are NOT blocked"
-		toggleItem's setTitle:"Turn Filter ON"
+		adultLine's setTitle:((my dot(a)) & " Adult filter is OFF")
+		adultToggle's setTitle:"Turn Adult Filter ON"
+	end if
+	if b then
+		adsLine's setTitle:((my dot(b)) & " Ad filter is ON - ads & redirects blocked")
+		adsToggle's setTitle:"Turn Ad Filter OFF"
+	else
+		adsLine's setTitle:((my dot(b)) & " Ad filter is OFF")
+		adsToggle's setTitle:"Turn Ad Filter ON"
 	end if
 end refreshStatus
 
-on toggleFilter:sender
-	set p to quoted form of (POSIX path of (path to resource "adultfilter.sh"))
+on runFilter(scriptName, marker, label)
+	set p to quoted form of (POSIX path of (path to resource scriptName))
+	if my isOn(marker) then
+		set act to "off"
+	else
+		set act to "on"
+	end if
 	try
-		if my filterIsOn() then
-			do shell script p & " off" with prompt "Enter your password to turn the Adult Filter OFF." with administrator privileges
-		else
-			do shell script p & " on" with prompt "Enter your password to turn the Adult Filter ON." with administrator privileges
-		end if
+		do shell script p & " " & act with prompt "Enter your password to turn the " & label & " " & act & "." with administrator privileges
 	on error errMsg number errNum
 		if errNum is not -128 then
 			activate
-			display dialog "Something went wrong:" & return & errMsg buttons {"OK"} default button "OK" with title "Adult Filter" with icon stop
+			display dialog "Something went wrong:" & return & errMsg buttons {"OK"} default button "OK" with title "Filters" with icon stop
 		end if
 	end try
 	my refreshStatus()
-end toggleFilter:
+end runFilter
+
+on toggleAdult:sender
+	my runFilter("adultfilter.sh", "ADULT-FILTER BEGIN", "Adult Filter")
+end toggleAdult:
+
+on toggleAds:sender
+	my runFilter("adfilter.sh", "AD-FILTER BEGIN", "Ad Filter")
+end toggleAds:
 
 on quitApp:sender
 	quit
@@ -101,8 +134,10 @@ end idle
 
 on quit
 	set statusItem to missing value
-	set statusLine to missing value
-	set toggleItem to missing value
+	set adultLine to missing value
+	set adultToggle to missing value
+	set adsLine to missing value
+	set adsToggle to missing value
 	continue quit
 end quit
 EOF
@@ -119,8 +154,8 @@ if ! { rm -rf "$APP" && osacompile -s -o "$APP" "$tmp/app.applescript"; } 2>/dev
     osacompile -s -o "$APP" "$tmp/app.applescript"
 fi
 
-cp "$tmp/adultfilter.sh" "$APP/Contents/Resources/adultfilter.sh"
-chmod 755 "$APP/Contents/Resources/adultfilter.sh"
+cp "$tmp/adultfilter.sh" "$tmp/adfilter.sh" "$APP/Contents/Resources/"
+chmod 755 "$APP/Contents/Resources/adultfilter.sh" "$APP/Contents/Resources/adfilter.sh"
 
 # Use the macOS padlock icon.
 LOCK_ICON="/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/LockedIcon.icns"
@@ -145,7 +180,6 @@ osascript -e "tell application \"System Events\" to if not (exists login item \"
 open "$APP"
 
 echo ""
-echo "✔ Done! Look at the top-right of your screen (menu bar):"
-echo "    🟢 Filter ON   = adult websites blocked"
-echo "    🔴 Filter OFF  = not blocked"
-echo "  Click it to turn the filter on or off."
+echo "✔ Done! Look at the top-right of your screen (menu bar):  🟢 Adult  🔴 Ads"
+echo "    🟢 = filter ON,  🔴 = filter OFF"
+echo "  Click it to turn each filter on or off."
